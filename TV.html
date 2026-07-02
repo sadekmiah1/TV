@@ -1,0 +1,829 @@
+<!DOCTYPE html>
+<html lang="en" class="h-full bg-black select-none">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta http-equiv="Cache-Control" content="no-store, no-cache, must-revalidate, max-age=0">
+    <meta http-equiv="Pragma" content="no-cache">
+    <meta http-equiv="Expires" content="0">
+    <title>IPTV Live</title>
+    
+    <!-- Tailwind CSS for utility-first responsive layout -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    
+    <!-- Google Fonts & FontAwesome for icons -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;900&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    
+    <!-- VideoJS CSS -->
+    <link href="https://vjs.zencdn.net/8.0.4/video-js.css" rel="stylesheet">
+    
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #000;
+            overflow: hidden;
+        }
+        
+        /* Hide scrollbars for channel layout slider */
+        .no-scrollbar::-webkit-scrollbar {
+            display: none;
+        }
+        .no-scrollbar {
+            -ms-overflow-style: none;
+            scrollbar-width: none;
+        }
+
+        /* TV Remote D-Pad Focus Glowing Styles */
+        .tv-focusable {
+            transition: all 0.25s cubic-bezier(0.4, 0, 0.2, 1);
+            outline: none;
+            border-width: 2px;
+        }
+        
+        /* Premium Cyan glow effect for active navigation focus */
+        .tv-focusable.tv-focused {
+            transform: scale(1.06);
+            border-color: #06b6d4 !important; /* Cyan-500 */
+            box-shadow: 0 0 25px rgba(6, 182, 212, 0.7);
+            background-color: rgba(6, 182, 212, 0.15) !important;
+            z-index: 30;
+        }
+
+        /* Active playing channel frame indicator */
+        .channel-active {
+            border-color: #f59e0b !important; /* Amber-500 */
+            box-shadow: 0 0 15px rgba(245, 158, 11, 0.4);
+        }
+
+        /* High-performance full viewport video container styling */
+        .video-js-fullscreen {
+            width: 100vw !important;
+            height: 100vh !important;
+        }
+    </style>
+</head>
+<body class="h-full text-slate-100 relative">
+
+    <!-- Fullscreen Video Canvas Display Container -->
+    <div class="absolute inset-0 w-full h-full bg-black z-0">
+        <video id="my-video" class="video-js vjs-default-skin w-full h-full video-js-fullscreen" preload="auto" autoplay></video>
+    </div>
+
+    <!-- Floating Frosted Glass UI Controls Overlay (Auto-Hiding) -->
+    <div id="controls-overlay" class="absolute inset-0 z-10 flex flex-col justify-end p-6 md:p-10 bg-gradient-to-t from-black/95 via-black/50 to-transparent transition-opacity duration-500 opacity-100 pointer-events-auto">
+        
+        <!-- Status & Parameters Row -->
+        <div class="flex items-center justify-between gap-4 mb-4 flex-wrap">
+            <!-- Channel Info Display Block -->
+            <div class="flex items-center gap-3">
+                <div class="bg-gradient-to-r from-cyan-500 to-blue-600 px-3 py-1 rounded text-[10px] font-black tracking-wider uppercase flex items-center gap-1.5 shadow-lg shadow-cyan-500/20">
+                    <i class="fa-solid fa-satellite-dish animate-pulse"></i> LIVE
+                </div>
+                <h3 id="current-channel-title" class="text-lg md:text-2xl font-black text-amber-400 drop-shadow-md truncate max-w-xs md:max-w-xl">Initializing Stream...</h3>
+                <span id="stream-format" class="text-[10px] bg-slate-900/90 border border-slate-700 px-2 py-0.5 rounded text-cyan-400 font-mono font-bold tracking-wider backdrop-blur-sm">HLS</span>
+            </div>
+            
+            <!-- Quality Dropdown Control Selector -->
+            <div class="flex items-center gap-3">
+                <label for="resolutionSelector" class="text-xs font-bold text-slate-300 flex items-center gap-1.5 drop-shadow">
+                    <i class="fa-solid fa-photo-film text-cyan-400"></i> Quality:
+                </label>
+                <select id="resolutionSelector" class="tv-focusable bg-slate-900/95 border border-slate-700/80 px-4 py-2 rounded-xl text-xs md:text-sm text-slate-100 font-bold cursor-pointer focus:outline-none backdrop-blur-md">
+                    <option value="auto">Auto (Adaptive)</option>
+                    <option value="4k">4K Ultra HD (2160p)</option>
+                    <option value="2k">2K Quad HD (1440p)</option>
+                    <option value="1080p">1080p Full HD</option>
+                    <option value="720p">720p HD</option>
+                    <option value="480p">480p SD</option>
+                </select>
+            </div>
+        </div>
+
+        <!-- Channel Cards Wrapper with Left & Right Scroll Buttons -->
+        <div class="relative w-full flex items-center gap-3">
+            <!-- Left Navigation Arrow -->
+            <button id="scrollLeft" class="hidden md:flex items-center justify-center w-11 h-11 rounded-full bg-slate-900/80 hover:bg-slate-800 border border-slate-700/60 hover:border-cyan-500 text-slate-300 hover:text-cyan-400 transition-all shadow-lg active:scale-95 focus:outline-none">
+                <i class="fa-solid fa-chevron-left text-lg"></i>
+            </button>
+
+            <!-- Channel Cards Rail Carousel -->
+            <div class="relative flex-1 overflow-hidden">
+                <div id="channelContainer" class="no-scrollbar flex gap-4 overflow-x-auto py-3 px-1 scroll-smooth w-full">
+                    <!-- Programmatically populated stream nodes render here -->
+                </div>
+            </div>
+
+            <!-- Right Navigation Arrow -->
+            <button id="scrollRight" class="hidden md:flex items-center justify-center w-11 h-11 rounded-full bg-slate-900/80 hover:bg-slate-800 border border-slate-700/60 hover:border-cyan-500 text-slate-300 hover:text-cyan-400 transition-all shadow-lg active:scale-95 focus:outline-none">
+                <i class="fa-solid fa-chevron-right text-lg"></i>
+            </button>
+        </div>
+    </div>
+
+    <!-- Loading indicator overlay -->
+    <div id="loading" class="absolute inset-0 bg-black/90 flex flex-col items-center justify-center gap-4 z-25 transition-opacity duration-300">
+        <div class="w-16 h-16 border-4 border-cyan-500 border-t-transparent rounded-full animate-spin"></div>
+        <p class="text-xs tracking-widest text-cyan-400 uppercase font-black animate-pulse"></p>
+    </div>
+
+    <!-- Live failure alerts banner -->
+    <div id="error-message" class="hidden absolute top-10 left-1/2 transform -translate-x-1/2 bg-red-950/95 border border-red-500/50 text-red-200 px-6 py-4 rounded-2xl flex items-center gap-3 shadow-2xl z-30 backdrop-blur-md transition-all">
+        <i class="fa-solid fa-circle-exclamation text-xl text-red-400 animate-bounce"></i>
+        <span id="error-text" class="text-sm font-semibold">An unexpected exception has occurred.</span>
+    </div>
+
+    <!-- Video Player Engines -->
+    <script src="https://cdn.jsdelivr.net/npm/hls.js@latest"></script>
+    <script src="https://vjs.zencdn.net/8.0.4/video.min.js"></script>
+
+    <script>
+        // High quality fallback demonstration channels containing 4K/2K HLS sources
+        const FALLBACK_PLAYLIST = `
+#EXTM3U
+#EXTINF:-1 tvg-logo="https://i.ibb.co.com/QjmKqGSc/Fifa-26-logo.png" group-title="TV-1", 000 FIFA26 Live
+http://10.11.11.2:8083/Fifa2026/index.m3u8
+#EXTINF:-1 tvg-logo="https://i.ibb.co.com/k2sVFM25/Fifa-26.png" group-title="TV-1", 000 FIFA26 Live
+http://10.11.11.2:8083/Fifa2026-2/index.m3u8
+#EXTINF:-1 tvg-logo="https://i.ibb.co.com/k2sVFM25/Fifa-26.png" group-title="TV-1", 0A3 FIFA26 Live
+
+
+#EXTINF:-1 tvg-logo="https://i.ibb.co.com/yB7zMQc3/BTV.png" group-title="TV-1", 001 BTV
+http://10.11.11.2:8083/BTV/index.m3u8
+#EXTINF:-1 tvg-logo="https://i.ibb.co.com/RGWJwQVs/T-Sports.png" group-title="TV-1", 002 T Sports HD
+http://10.11.11.2:8083/TSPORTS/index.m3u8
+#EXTINF:-1 tvg-logo="https://i.ibb.co.com/0R9zFnJh/Somoy-TV.png" group-title="TV-1", 003 Somoy News
+http://10.11.11.2:8083/SOMOYTV/index.m3u8
+#EXTINF:-1 tvg-logo="https://i.ibb.co.com/Fb7fX8CM/ATN-Bangla.png" group-title="TV-1", 004 ATN Bangla
+http://10.11.11.2:8083/ATNBANGLA/index.m3u8
+#EXTINF:-1 tvg-logo="https://i.ibb.co.com/cKNTP2zw/ATN-News.png" group-title="TV-1", 005 ATN News HD
+http://10.11.11.2:8083/ATNNEWS/index.m3u8
+#EXTINF:-1 tvg-logo="https://i.ibb.co.com/p6pm7jZf/Jamuna-TV.png" group-title="TV-1", 006 Jamuna TV
+http://10.11.11.2:8083/JAMUNATV/index.m3u8
+#EXTINF:-1 tvg-logo="https://i.ibb.co.com/tMh93JHs/Independent.png" group-title="TV-1", 007 Independent TV
+http://10.11.11.2:8083/INDEPENDENTTV/index.m3u8
+#EXTINF:-1 tvg-logo="https://i.ibb.co.com/m1nxqHJ/Maasranga-TV.png" group-title="TV-1", 008 Maasranga HD
+http://10.11.11.2:8083/MAASRANGAHD/index.m3u8
+#EXTINF:-1 tvg-logo="https://i.ibb.co.com/ynzhJR9W/DBC-News.png" group-title="TV-1", 009 DBC News
+http://10.11.11.2:8083/DBCNews/index.m3u8
+#EXTINF:-1 tvg-logo="https://i.ibb.co.com/F4hS9hy5/News24.png" group-title="TV-1", 010 News24
+http://10.11.11.2:8083/News24/index.m3u8
+#EXTINF:-1 tvg-logo="https://i.ibb.co.com/23y4qkFZ/Channel-I.png" group-title="TV-1", 011 Channel I HD
+http://10.11.11.2:8083/CHANNELI/index.m3u8
+#EXTINF:-1 tvg-logo="https://i.ibb.co.com/5x1VRGrF/Channel24.png" group-title="TV-1", 012 Channel 24
+http://10.11.11.2:8083/CHANNEL24/index.m3u8
+#EXTINF:-1 tvg-logo="https://i.ibb.co.com/6cB0xX09/Nagorik-TV.png" group-title="TV-1", 013 Nagarik TV
+http://10.11.11.2:8083/NAGORIK/index.m3u8
+#EXTINF:-1 tvg-logo="https://i.ibb.co.com/N6yHpBd0/Ekattor-TV.png" group-title="TV-1", 014 Ekattor TV
+http://10.11.11.2:8083/EkattorTV/index.m3u8
+#EXTINF:-1 tvg-logo="https://i.ibb.co.com/mr7cpg8R/Peace-Tv-Bangla.png" group-title="TV-1", 015 Peace Tv Bangla
+http://10.11.11.2:8083/PEACETVBANGLA/index.m3u8
+#EXTINF:-1 tvg-logo="https://i.ibb.co.com/VWrRzfkt/Madani-Bangla-HD.png" group-title="TV-1", 016 Madani Bangla HD
+http://10.11.11.2:8083/MADANITVHD/index.m3u8
+#EXTINF:-1 tvg-logo="https://i.ibb.co.com/twGTxHRg/Asian-TV.png" group-title="TV-1", 017 ASIAN TV
+http://10.11.11.2:8083/ASIAN/index.m3u8
+#EXTINF:-1 tvg-logo="https://i.ibb.co.com/HDht6qjT/Global-TV-HD.png" group-title="TV-1", 018 Global HD
+http://10.11.11.2:8083/GlobalTV/index.m3u8
+
+#EXTINF:-1 tvg-logo="https://i.ibb.co.com/C3n12SZk/GTV.png" group-title="TV-1", 019 GTV HD
+http://10.11.11.2:8083/GTV/index.m3u8
+#EXTINF:-1 tvg-logo="https://i.ibb.co.com/zVj7JLq2/PTV-Sports.png" group-title="TV-1", 020 PTV Sports HD
+http://10.11.11.2:8083/PTVSPORTSHD/index.m3u8
+#EXTINF:-1 tvg-logo="https://i.ibb.co.com/LXVjY87Q/Sony-Sports-Ten-1.png" group-title="TV-1", 021 Sony Sports 1 HD
+http://10.11.11.2:8083/SONYSPORTS1HD/index.m3u8
+#EXTINF:-1 tvg-logo="https://i.ibb.co.com/cm3phM0/Sony-Sports-Ten-2.png" group-title="TV-1", 022 Sony Sports 2 HD
+http://10.11.11.2:8083/SONYSPORTS2HD/index.m3u8
+#EXTINF:-1 tvg-logo="https://i.ibb.co.com/JRJwSHHn/Sony-Sports-Ten-3.png" group-title="TV-1", 023 Sony Sports 3 HD
+http://10.11.11.2:8083/SONYSPORTS3/index.m3u8
+#EXTINF:-1 tvg-logo="https://i.ibb.co.com/s9FkT5WG/Sony-Sports-Ten-4.png" group-title="TV-1", 024 Sony Sports 4
+http://10.11.11.2:8083/SONYSPORTS4/index.m3u8
+#EXTINF:-1 tvg-logo="https://i.ibb.co.com/Z1bPrGBJ/Sony-Sports-Ten-5.png" group-title="TV-1", 025 Sony Sports 5 HD
+http://10.11.11.2:8083/SONYSPORTS5HD/index.m3u8
+#EXTINF:-1 tvg-logo="https://i.ibb.co.com/J981Xg2/Star-Sports-1.png" group-title="TV-1", 026 Star Sports 1 HD
+http://10.11.11.2:8083/STARSPORTS1HD/index.m3u8
+#EXTINF:-1 tvg-logo="https://i.ibb.co.com/2Y773SCX/Star-Sports-2.png" group-title="TV-1", 027 Star Sports 2 HD
+http://10.11.11.2:8083/STARSPORTS2HD/index.m3u8
+#EXTINF:-1 tvg-logo="https://i.ibb.co.com/N2k7KWf6/Star-Sports-3.png" group-title="TV-1", 028 Star Sports 3
+http://10.11.11.2:8083/STARSPORTS3/index.m3u8
+#EXTINF:-1 tvg-logo="https://i.ibb.co.com/7qhPP15/Star-Sports-Select-1-HD.png" group-title="TV-1", 029 Star Sports Select 1 HD
+http://10.11.11.2:8083/STARSELECT1HD/index.m3u8
+#EXTINF:-1 tvg-logo="https://i.ibb.co.com/qMwqFvGc/Star-Sports-Select-2-HD.png" group-title="TV-1", 030 Star Sports Select 2 HD
+http://10.11.11.2:8083/STARSPORTSSELECT2HD/index.m3u8
+#EXTINF:-1 tvg-logo="https://i.ibb.co.com/cKpLS8qW/Star-4k.png" group-title="TV-1", 031 Stra 4K
+http://10.11.11.2:8083/Star4K/index.m3u8
+#EXTINF:-1 tvg-logo="https://i.ibb.co.com/1tsDNCzq/Ten-Cricket.png", 032 Ten Cricket
+http://10.11.11.2:8083/TenCricket/index.m3u8
+#EXTINF:-1 tvg-logo="https://i.ibb.co.com/Ps08hxMM/Fast-Sports.png" group-title="TV-1", 033 Fast Sports HD
+http://10.11.11.2:8083/FASTSPORTSHD/index.m3u8
+#EXTINF:-1 tvg-logo="https://i.ibb.co.com/sptt1kZm/A-Sports-HD.png" group-title="TV-1", 034 A Sports HD
+http://10.11.11.2:8083/ASPORTSHD/index.m3u8
+#EXTINF:-1 tvg-logo="https://i.ibb.co.com/xthyYZwd/Golf-Channel.png" group-title="TV-1", 035 GOLF Channel
+http://10.11.11.2:8083/GOLFSPORTS/index.m3u8
+#EXTINF:-1 tvg-logo="https://i.ibb.co.com/1tnWMcLn/Euro-Sports-HD.png" group-title="TV-1", 036 Eurosport HD
+http://10.11.11.2:8083/EUROSPORTSHD/index.m3u8
+
+#EXTINF:-1 tvg-logo="https://i.ibb.co.com/NgjymTnv/Star-Movies-HD.png" group-title="TV-1", 037 Star Movies HD
+http://10.11.11.2:8083/STARMOVIESHD/index.m3u8
+#EXTINF:-1 tvg-logo="https://i.ibb.co.com/DHQGWvNT/Star-Movies-Select-HD.png" group-title="TV-1", 038 Star Movies Select HD
+http://10.11.11.2:8083/STARMOVIESSELECTHD/index.m3u8
+#EXTINF:-1 tvg-logo="https://i.ibb.co.com/S7GnyTf1/Sony-Pix.png" group-title="TV-1", 039 Sony Pix HD
+http://10.11.11.2:8083/SONYPIXHD/index.m3u8
+#EXTINF:-1 tvg-logo="https://i.ibb.co.com/BHz3phkX/MNX-HD.png" group-title="TV-1", 040 MNX HD
+http://10.11.11.2:8083/MNXHD/index.m3u8
+#EXTINF:-1 tvg-logo="https://i.ibb.co.com/DPh1L9FD/MN.png" group-title="TV-1", 041 MN+ HD
+http://10.11.11.2:8083/MNPLUS/index.m3u8
+#EXTINF:-1 tvg-logo="https://i.ibb.co.com/3mG1Gwm5/Movies-Now.png" group-title="TV-1", 042 Movies Now HD
+http://10.11.11.2:8083/MOVIESNOWHD/index.m3u8
+#EXTINF:-1 tvg-logo="https://i.ibb.co.com/Zps2dYnr/Romedy-Now.png" group-title="TV-1", 043 Romedy Now
+http://10.11.11.2:8083/ROMEDYNOW/index.m3u8
+#EXTINF:-1 tvg-logo="https://i.ibb.co.com/HLjtb2Zv/Zee-Cafe-HD.png" group-title="TV-1", 044 Zee Café HD
+http://10.11.11.2:8083/ZEECAFEHD/index.m3u8
+#EXTINF:-1 tvg-logo="https://i.ibb.co.com/gFSdWcvH/Lotus-Macau.png" group-title="TV-1", 045 Lotus Macau
+http://10.11.11.2:8083/LOTUSTV/index.m3u8
+#EXTINF:-1 tvg-logo="https://i.ibb.co.com/TxHrgrf0/AXN.png" group-title="TV-1", 046 AXN
+http://10.11.11.2:8083/AXNHD/index.m3u8
+#EXTINF:-1 tvg-logo="https://i.ibb.co.com/DPBSMHcx/xplorhd.png" group-title="TV-1", 047 &xplore
+http://10.11.11.2:8083/ANDXPLORE/index.m3u8
+
+#EXTINF:-1 tvg-logo="https://i.ibb.co.com/v4xT2Fr2/Sony-TV.png" group-title="TV-1", 048 Sony TV HD
+http://10.11.11.2:8083/SONYENTHD/index.m3u8
+#EXTINF:-1 tvg-logo="https://i.ibb.co.com/pVJRf2m/Sony-Max.png" group-title="TV-1", 049 Sony Max
+http://10.11.11.2:8083/SONYMAXHD/index.m3u8
+#EXTINF:-1 tvg-logo="https://i.ibb.co.com/pv05rQWD/Sony-Max-1.png" group-title="TV-1", 050 Sony Max 1
+http://10.11.11.2:8083/SonyMax1/index.m3u8
+#EXTINF:-1 tvg-logo="https://i.ibb.co.com/0pW4qbZY/Sony-Max2.png" group-title="TV-1", 051 Sony Max 2
+http://10.11.11.2:8083/SonyMax2/index.m3u8
+#EXTINF:-1 tvg-logo="https://i.ibb.co.com/GQ6vB5hP/Zee-TV.png" group-title="TV-1", 052 ZTV HD
+http://10.11.11.2:8083/ZEETVHD/index.m3u8
+#EXTINF:-1 tvg-logo="https://i.ibb.co.com/k6yJMLTP/Zee-Cinema-HD.png" group-title="TV-1", 053 Zee Cinema HD
+http://10.11.11.2:8083/ZEECINEMAHD/index.m3u8
+#EXTINF:-1 tvg-logo="https://i.ibb.co.com/svcckY7F/Star-Plus-HD.png" group-title="TV-1", 054 Star Plus HD
+http://10.11.11.2:8083/STARPLUSHD/index.m3u8
+#EXTINF:-1 tvg-logo="https://i.ibb.co.com/p6HMvP1N/Star-Gold-HD.png" group-title="TV-1", 055 Star Gold HD
+http://10.11.11.2:8083/STARGOLDHD/index.m3u8
+#EXTINF:-1 tvg-logo="https://i.ibb.co.com/27X6RsTv/Star-Gold-2-HD.png" group-title="TV-1", 056 Star Gold 2 HD
+http://10.11.11.2:8083/StarGold2HD/index.m3u8
+#EXTINF:-1 tvg-logo="https://i.ibb.co.com/xwgN0xV/Star-Gold-Select-HD.png" group-title="TV-1", 057 Star Gold Select HD
+http://10.11.11.2:8083/STARGOLDSELECTHD/index.m3u8
+#EXTINF:-1 tvg-logo="https://i.ibb.co.com/F9M4WRB/Star-Bharat-HD.png" group-title="TV-1", 058 Star Bharat HD
+http://10.11.11.2:8083/STARBHARATHD/index.m3u8
+#EXTINF:-1 tvg-logo="https://i.ibb.co.com/HDL7vWW6/colorshd.png" group-title="TV-1", 059 Colors HD
+http://10.11.11.2:8083/COLORSHD/index.m3u8
+#EXTINF:-1 tvg-logo="https://i.ibb.co.com/JWgSxKbX/Colors-Cineplex-HD.png" group-title="TV-1", 060 Colors Cineplex HD
+http://10.11.11.2:8083/COLORSCINEPLEXHD/index.m3u8
+#EXTINF:-1 tvg-logo="https://i.ibb.co.com/67c94DkS/pictureshd.png" group-title="TV-1", 061 &Pictures HD
+http://10.11.11.2:8083/ANDPICTURSHD/index.m3u8
+
+#EXTINF:-1 tvg-logo="https://i.ibb.co.com/9HgtXqNV/Zee-Bangla-HD.png" group-title="TV-1", 062 Zee Bangla HD
+http://10.11.11.2:8083/ZEEBANGLAHD/index.m3u8
+#EXTINF:-1 tvg-logo="https://i.ibb.co.com/6R89c3HP/Zee-Bangla-Cinema.png" group-title="TV-1", 063 Zee Bangla Cinema
+http://10.11.11.2:8083/ZEEBANGLACINEMA/index.m3u8
+#EXTINF:-1 tvg-logo="https://i.ibb.co.com/zW76qWfZ/Star-Jalsha-HD.png" group-title="TV-1", 064 Star Jalsha HD
+http://10.11.11.2:8083/STARJALSHAHD/index.m3u8
+#EXTINF:-1 tvg-logo="https://i.ibb.co.com/TMsQB0Bq/Star-Jalsha-Movies-HD.png" group-title="TV-1", 065 Star Jalsha Movied HD
+http://10.11.11.2:8083/JALSHAMOVIESHD/index.m3u8
+#EXTINF:-1 tvg-logo="https://i.ibb.co.com/ym1yqKxS/Colors-Bangla.png" group-title="TV-1", 066 Colors Bangla HD
+http://10.11.11.2:8083/COLORSBANGLAHD/index.m3u8
+#EXTINF:-1 tvg-logo="https://i.ibb.co.com/LzPQyX8g/Colors-Bangla-Cinema.png" group-title="TV-1", 067 Colors Bangla Cinema
+http://10.11.11.2:8083/COLORSBANGLACINEMA/index.m3u8
+#EXTINF:-1 tvg-logo="https://i.ibb.co.com/BVLTWzrZ/Sony-Aath.png" group-title="TV-1", 068 Sony Aath
+http://10.11.11.2:8083/SONYAAT/index.m3u8
+#EXTINF:-1 tvg-logo="https://i.ibb.co.com/BVm1jM1T/Sun-Bangla.png" group-title="TV-1", 069 Sun Bangla HD
+http://10.11.11.2:8083/SUNBANGLAHD/index.m3u8
+#EXTINF:-1 tvg-logo="https://i.ibb.co.com/Xf5dFPZQ/Enterr10.png" group-title="TV-1", 070 Enterr10 Bangla
+http://10.11.11.2:8083/ENTERR10/index.m3u8
+
+#EXTINF:-1 tvg-logo="https://i.ibb.co.com/99Wytq9S/Discovery.png" group-title="TV-1", 071 Discovery HD
+http://10.11.11.2:8083/DISCOVERYHD/index.m3u8
+#EXTINF:-1 tvg-logo="https://i.ibb.co.com/0yjSKVNp/Nat-Geo-HD.png" group-title="TV-1", 072 Net Geo HD
+http://10.11.11.2:8083/NATGEOHD/index.m3u8
+#EXTINF:-1 tvg-logo="https://i.ibb.co.com/1JJtg2zQ/Nat-Geo-Wild.png" group-title="TV-1", 073 Net Geo Wild HD
+http://10.11.11.2:8083/NATGEOWILDHD/index.m3u8
+#EXTINF:-1 tvg-logo="https://i.ibb.co.com/3m3PvGMM/Animal-Planet-HD.png" group-title="TV-1", 074 Animal Planet HD
+http://10.11.11.2:8083/ANIMALPLANETHD/index.m3u8
+#EXTINF:-1 tvg-logo="https://i.ibb.co.com/wF06ZmDv/History-TV.png" group-title="TV-1", 075 History TV HD
+http://10.11.11.2:8083/HISTORYTVHD/index.m3u8
+#EXTINF:-1 tvg-logo="https://i.ibb.co.com/HpXt4ZrZ/Sony-BBC-Earth.png" group-title="TV-1", 076 Sony BBC Earth
+http://10.11.11.2:8083/SONYBBCEARTHHD/index.m3u8
+#EXTINF:-1 tvg-logo="https://i.ibb.co.com/qLc0h42C/BBC-earth.png" group-title="TV-1", 077 BBC Earth
+http://10.11.11.2:8083/BBCEARTHHD/index.m3u8
+#EXTINF:-1 tvg-logo="https://i.ibb.co.com/FFkt0yw/Travelxp-HD.png" group-title="TV-1", 078 Travelxp HD
+http://10.11.11.2:8083/TRAVELXP/index.m3u8
+#EXTINF:-1 tvg-logo="https://i.ibb.co.com/WvnQW86D/Love-Nature.png" group-title="TV-1", 079 Love Nature
+http://10.11.11.2:8083/LOVENATURE/index.m3u8
+#EXTINF:-1 tvg-logo="https://i.ibb.co.com/JRGjkZLP/TLC.png" group-title="TV-1", 080 TLC
+http://10.11.11.2:8083/TLCHD/index.m3u8
+#EXTINF:-1 tvg-logo="https://i.ibb.co.com/Ndddjdz1/Fashiontv.png" group-title="TV-1", 081 Fashion TV
+http://10.11.11.2:8083/FashionTV/index.m3u8
+
+#EXTINF:-1 tvg-logo="https://i.ibb.co.com/0p4Td2Mt/Duronto.png" group-title="TV-1", 082 Duronto
+http://10.11.11.2:8083/DURANTATV/index.m3u8
+#EXTINF:-1 tvg-logo="https://i.ibb.co.com/wZ4X4nKW/CN-HD.png" group-title="TV-1", 083 CN HD
+http://10.11.11.2:8083/CARTOONNETWORK/index.m3u8
+#EXTINF:-1 tvg-logo="https://i.ibb.co.com/jxpqfdK/Nick.png" group-title="TV-1", 084 Nick
+http://10.11.11.2:8083/NICK/index.m3u8
+#EXTINF:-1 tvg-logo="https://i.ibb.co.com/xtBrzpXY/Nick-JR.png" group-title="TV-1", 085 Nic JR
+http://10.11.11.2:8083/NICKJR/index.m3u8
+#EXTINF:-1 tvg-logo="https://i.ibb.co.com/Zzzjv6c1/Disney-JR.png" group-title="TV-1", 086 Disney JR
+http://10.11.11.2:8083/DisneyJR/index.m3u8
+#EXTINF:-1 tvg-logo="https://i.ibb.co.com/cGpyRmw/Pogo.png" group-title="TV-1", 087 Pogo
+http://10.11.11.2:8083/POGO/index.m3u8
+#EXTINF:-1 tvg-logo="https://i.ibb.co.com/4RgLCtWy/Sony-Yay.png" group-title="TV-1", 088 Sony Yay
+http://10.11.11.2:8083/SONYYAY/index.m3u8
+#EXTINF:-1 tvg-logo="https://i.ibb.co.com/pvxDgHcz/nickelodeon-Sonic.png" group-title="TV-1", 089 Sonic 
+http://10.11.11.2:8083/SONIC/index.m3u8
+#EXTINF:-1 tvg-logo="https://i.ibb.co.com/7Nzczjtk/Hungama.png" group-title="TV-1", 090 Hungama
+http://10.11.11.2:8083/HUNGAMA/index.m3u8
+#EXTINF:-1 tvg-logo="https://i.ibb.co.com/JFzCZVH0/Super-Hungama.png" group-title="TV-1", 091 Super Hungama
+http://10.11.11.2:8083/SUPERHUNGAMA/index.m3u8
+#EXTINF:-1 tvg-logo="https://i.ibb.co.com/zTmgpp25/ETV-Bal-Bharat.png" group-title="TV-1", 092 ETV Bal Bharat
+http://10.11.11.2:8083/ETVBalBharat/index.mpd
+
+#EXTINF:-1 tvg-logo="https://i.ibb.co.com/KxD5C7SY/Songeet-Bangla.png" group-title="TV-1", 093 Songeet Bangla
+http://10.11.11.2:8083/SangeetBangla/index.m3u8
+#EXTINF:-1 tvg-logo="https://i.ibb.co.com/dJsYt1yC/Zoom-Music.png" group-title="TV-1", 094 Zoom Music
+http://10.11.11.2:8083/ZOOM/index.m3u8
+#EXTINF:-1 tvg-logo="https://i.ibb.co.com/RkVTH69D/Zing-Music.png" group-title="TV-1", 095 Zing Music
+http://10.11.11.2:8083/ZING/index.m3u8
+#EXTINF:-1 tvg-logo="https://i.ibb.co.com/x8wyCtjF/9xm.png" group-title="TV-1", 096 9xm
+http://10.11.11.2:8083/9xm/index.m3u8
+#EXTINF:-1 tvg-logo="https://i.ibb.co.com/ynVz7tFL/Music-India.png" group-title="TV-1", 097 Music India
+http://10.11.11.2:8083/MusicIndia/index.m3u8
+#EXTINF:-1 tvg-logo="https://i.ibb.co.com/tTZKwb3w/MTV.png" group-title="TV-1", 098 MTV
+http://10.11.11.2:8083/MTV/index.m3u8
+
+#EXTINF:-1 tvg-logo="https://i.ibb.co.com/7xKtWvL7/Al-Jazeera.png" group-title="TV-1", 099 Al Jazeera
+http://10.11.11.2:8083/ALJAZEETAHD/index.m3u8
+#EXTINF:-1 tvg-logo="https://i.ibb.co.com/TDjmxs3C/BBC-World.png" group-title="TV-1", 100 BBC News
+http://10.11.11.2:8083/BBCNews/index.m3u8
+#EXTINF:-1 tvg-logo="https://i.ibb.co.com/zVqLF0sv/Geo-News.png" group-title="TV-1", 101 Geo News
+http://10.11.11.2:8083/GEONEWSHD/index.m3u8
+#EXTINF:-1 tvg-logo="https://i.ibb.co.com/1GCqWxbb/HUM.png" group-title="TV-1", 102 HUM TV
+http://10.11.11.2:8083/HUMTV/index.m3u8
+
+#EXTINF:-1 tvg-logo="https://i.ibb.co.com/k2sVFM25/Fifa-26.png" group-title="TV-1", 000
+
+#EXTINF:-1 tvg-logo="https://i.ibb.co.com/k2sVFM25/Fifa-26.png" group-title="TV-1", 000
+        `;
+
+        // Initialize core videojs player without visual obstructions
+        const player = videojs('my-video', {
+            controls: false, // Control visually on-screen overlay instead
+            autoplay: true,
+            muted: false,
+            html5: {
+                vhs: {
+                    overrideNative: true
+                }
+            }
+        });
+        
+        let hlsInstance = null;
+        let channels = [];
+        let activeChannelIndex = 0;
+        
+        // Auto-Hide Control variables
+        let hideTimer = null;
+        const overlay = document.getElementById('controls-overlay');
+
+        // TV Focus Navigation Coordinates
+        // Row 0: Quality selection Dropdown
+        // Row 1: Channels scroll track
+        let focusedRow = 1; 
+        let focusedCol = 0;
+        const focusableRows = [[], []];
+
+        /**
+         * Safely shows the control UI elements and sets auto-hide fade timeout
+         */
+        function showControls() {
+            overlay.classList.remove('opacity-0', 'pointer-events-none');
+            overlay.classList.add('opacity-100', 'pointer-events-auto');
+            resetHideTimer();
+        }
+
+        function hideControls() {
+            // Keep controls visible if any element inside is currently focused on Android TV row 0
+            if (document.activeElement && document.activeElement.id === 'resolutionSelector') {
+                resetHideTimer();
+                return;
+            }
+            overlay.classList.remove('opacity-100', 'pointer-events-auto');
+            overlay.classList.add('opacity-0', 'pointer-events-none');
+        }
+
+        function resetHideTimer() {
+            clearTimeout(hideTimer);
+            hideTimer = setTimeout(hideControls, 5000); // 5 Seconds hide period
+        }
+
+        // Keep UI visible on user cursor movement
+        window.addEventListener('mousemove', showControls);
+        window.addEventListener('click', showControls);
+
+        /**
+         * Resolves, injects, and validates dynamic resolution options
+         */
+        function updateDynamicResolutions(hls) {
+            const selector = document.getElementById('resolutionSelector');
+            const levels = hls.levels;
+
+            selector.innerHTML = '';
+            
+            // Standard Auto option
+            const autoOpt = document.createElement('option');
+            autoOpt.value = 'auto';
+            autoOpt.textContent = 'Auto (Adaptive)';
+            selector.appendChild(autoOpt);
+
+            // Hardcode 4K and 2K overrides as first priority
+            const uhdOpt = document.createElement('option');
+            uhdOpt.value = '4k';
+            uhdOpt.textContent = '4K Ultra HD (2160p)';
+            selector.appendChild(uhdOpt);
+
+            const qhdOpt = document.createElement('option');
+            qhdOpt.value = '2k';
+            qhdOpt.textContent = '2K Quad HD (1440p)';
+            selector.appendChild(qhdOpt);
+
+            if (levels && levels.length > 0) {
+                // Dynamically append the adaptive stream configurations
+                levels.forEach((level, index) => {
+                    const opt = document.createElement('option');
+                    opt.value = index.toString();
+                    
+                    let height = level.height || 0;
+                    let label = height ? `${height}p` : `Profile ${index + 1}`;
+                    if (height >= 2160) label = '4K Ultra HD (Dynamic)';
+                    else if (height >= 1440) label = '2K Quad HD (Dynamic)';
+                    else if (height >= 1080) label = '1080p Full HD';
+                    else if (height >= 720) label = '720p HD';
+                    else if (height >= 480) label = '480p SD';
+                    
+                    opt.textContent = label;
+                    selector.appendChild(opt);
+                });
+            } else {
+                // Fallback static option lists
+                const fallbacks = [
+                    { value: '1080p', text: '1080p Full HD' },
+                    { value: '720p', text: '720p HD' },
+                    { value: '480p', text: '480p SD' }
+                ];
+                fallbacks.forEach(f => {
+                    const opt = document.createElement('option');
+                    opt.value = f.value;
+                    opt.textContent = f.text;
+                    selector.appendChild(opt);
+                });
+            }
+        }
+
+        function showLoadingIndicator() {
+            document.getElementById('loading').style.opacity = '1';
+            document.getElementById('loading').style.pointerEvents = 'auto';
+        }
+
+        function hideLoadingIndicator() {
+            document.getElementById('loading').style.opacity = '0';
+            document.getElementById('loading').style.pointerEvents = 'none';
+        }
+
+        function showError(message) {
+            const errorElement = document.getElementById('error-message');
+            document.getElementById('error-text').textContent = message;
+            errorElement.classList.remove('hidden');
+            setTimeout(() => errorElement.classList.add('hidden'), 5000);
+            hideLoadingIndicator();
+        }
+
+        /**
+         * Loads and streams target channels using native or hls.js decoder
+         */
+        function selectChannel(index) {
+            if (index < 0 || index >= channels.length) return;
+            activeChannelIndex = index;
+            const channel = channels[index];
+
+            document.getElementById('current-channel-title').textContent = channel.title;
+
+            // Highlight the current channel card
+            document.querySelectorAll('.channel-card-item').forEach((card, idx) => {
+                if (idx === index) {
+                    card.classList.add('channel-active');
+                } else {
+                    card.classList.remove('channel-active');
+                }
+            });
+
+            showLoadingIndicator();
+
+            if (hlsInstance) {
+                hlsInstance.destroy();
+                hlsInstance = null;
+            }
+
+            const videoElement = player.tech_.el();
+
+            if (Hls.isSupported()) {
+                hlsInstance = new Hls({
+                    enableWorker: true,
+                    lowLatencyMode: true,
+                    backBufferLength: 60
+                });
+                
+                hlsInstance.loadSource(channel.url);
+                hlsInstance.attachMedia(videoElement);
+
+                hlsInstance.on(Hls.Events.MANIFEST_PARSED, function () {
+                    updateDynamicResolutions(hlsInstance);
+                    player.play().then(hideLoadingIndicator).catch(() => {
+                        showError('Action required: click to begin decode.');
+                    });
+                });
+
+                hlsInstance.on(Hls.Events.ERROR, function (event, data) {
+                    if (data.fatal) {
+                        switch (data.type) {
+                            case Hls.ErrorTypes.NETWORK_ERROR:
+                                hlsInstance.startLoad();
+                                break;
+                            case Hls.ErrorTypes.MEDIA_ERROR:
+                                hlsInstance.recoverMediaError();
+                                break;
+                            default:
+                                showError('Decapsulation fault. Stream load error.');
+                                break;
+                        }
+                    }
+                });
+            } else if (videoElement.canPlayType('application/vnd.apple.mpegurl')) {
+                player.src({ src: channel.url, type: 'application/x-mpegURL' });
+                player.play().then(hideLoadingIndicator).catch(() => {
+                    showError('Alternative playback initialization failed.');
+                });
+            } else {
+                showError('Browser does not support the required M3U8 protocol.');
+            }
+        }
+
+        /**
+         * Renders IPTV channel catalog cards
+         */
+        function renderChannelsRail() {
+            const container = document.getElementById('channelContainer');
+            container.innerHTML = '';
+
+            channels.forEach((channel, index) => {
+                const card = document.createElement('div');
+                card.className = 'channel-card-item tv-focusable flex-shrink-0 w-36 md:w-44 bg-slate-900/90 border-2 border-slate-800/80 rounded-2xl overflow-hidden cursor-pointer flex flex-col items-center select-none backdrop-blur-sm';
+                card.dataset.index = index;
+                
+                if (index === activeChannelIndex) {
+                    card.classList.add('channel-active');
+                }
+
+                card.innerHTML = `
+                    <div class="h-20 w-full bg-slate-950 flex items-center justify-center relative overflow-hidden p-2 border-b border-slate-800/60">
+                        <img class="max-h-full max-w-full object-contain object-center rounded transition duration-300" src="${channel.icon}" alt="Logo" 
+                             onerror="this.src='https://placehold.co/150x100/0f172a/ffffff?text=${encodeURIComponent(channel.title)}'">
+                    </div>
+                    <div class="p-2.5 w-full text-center">
+                        <div class="text-xs font-bold text-slate-100 truncate w-full">${channel.title}</div>
+                        <div class="text-[9px] text-slate-400 truncate mt-0.5">${channel.group || 'IPTV Stream'}</div>
+                    </div>
+                `;
+
+                card.addEventListener('click', () => {
+                    selectChannel(index);
+                });
+
+                container.appendChild(card);
+            });
+
+            reconstructFocusMap();
+        }
+
+        // Horizontal Channel List Scroll Events for Left & Right Arrows
+        document.getElementById('scrollLeft').addEventListener('click', function (e) {
+            e.stopPropagation();
+            showControls();
+            document.getElementById('channelContainer').scrollBy({ left: -240, behavior: 'smooth' });
+        });
+
+        document.getElementById('scrollRight').addEventListener('click', function (e) {
+            e.stopPropagation();
+            showControls();
+            document.getElementById('channelContainer').scrollBy({ left: 240, behavior: 'smooth' });
+        });
+
+        // M3U file parser
+        function parseM3u(data) {
+            const lines = data.split('\n');
+            const parsedChannels = [];
+            
+            for (let i = 0; i < lines.length; i++) {
+                const line = lines[i].trim();
+                if (line.startsWith('#EXTINF:')) {
+                    const logoMatch = line.match(/tvg-logo="([^"]+)"/);
+                    let logoUrl = logoMatch ? logoMatch[1] : '';
+
+                    const groupMatch = line.match(/group-title="([^"]+)"/);
+                    let groupName = groupMatch ? groupMatch[1] : '';
+
+                    const titleParts = line.split(',');
+                    const title = titleParts[titleParts.length - 1] || `Channel ${parsedChannels.length + 1}`;
+
+                    let streamUrl = '';
+                    for (let j = i + 1; j < lines.length; j++) {
+                        const nextLine = lines[j].trim();
+                        if (nextLine && !nextLine.startsWith('#')) {
+                            streamUrl = nextLine;
+                            i = j;
+                            break;
+                        }
+                    }
+
+                    if (streamUrl) {
+                        parsedChannels.push({
+                            title: title,
+                            url: streamUrl,
+                            icon: logoUrl,
+                            group: groupName
+                        });
+                    }
+                }
+            }
+            return parsedChannels;
+        }
+
+        function loadFallbackCatalog() {
+            channels = parseM3u(FALLBACK_PLAYLIST);
+            renderChannelsRail();
+            selectChannel(0);
+        }
+
+        /**
+         * Connects, updates and maps the keyboard/remote focus coordinates
+         */
+        function reconstructFocusMap() {
+            // Row 0: Quality Selection Interface Dropdown
+            focusableRows[0] = [
+                document.getElementById('resolutionSelector')
+            ];
+            
+            // Row 1: Channels gallery carousel
+            focusableRows[1] = Array.from(document.querySelectorAll('.channel-card-item'));
+
+            applyVisualFocus();
+        }
+
+        function applyVisualFocus() {
+            // Remove active focus highlights
+            document.querySelectorAll('.tv-focusable').forEach(el => {
+                el.classList.remove('tv-focused');
+            });
+
+            if (focusedRow >= focusableRows.length) focusedRow = focusableRows.length - 1;
+            if (focusedRow < 0) focusedRow = 0;
+
+            const currentRowElements = focusableRows[focusedRow];
+            if (focusedCol >= currentRowElements.length) focusedCol = currentRowElements.length - 1;
+            if (focusedCol < 0) focusedCol = 0;
+
+            const targetFocusElement = currentRowElements[focusedCol];
+            if (targetFocusElement) {
+                targetFocusElement.classList.add('tv-focused');
+                targetFocusElement.focus();
+
+                // Centers selected TV channel item inside the horizontal track
+                if (focusedRow === 1) {
+                    targetFocusElement.scrollIntoView({
+                        behavior: 'smooth',
+                        block: 'nearest',
+                        inline: 'center'
+                    });
+                }
+            }
+        }
+
+        // Arrow key listener mapping TV directional keys
+        window.addEventListener('keydown', function (e) {
+            const key = e.key;
+            showControls(); // Wake up controls visually on any button input
+
+            if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(key)) {
+                e.preventDefault();
+            }
+
+            switch (key) {
+                case 'ArrowUp':
+                    if (focusedRow > 0) {
+                        focusedRow--;
+                        focusedCol = 0;
+                        applyVisualFocus();
+                    }
+                    break;
+
+                case 'ArrowDown':
+                    if (focusedRow < focusableRows.length - 1) {
+                        focusedRow++;
+                        focusedCol = 0;
+                        applyVisualFocus();
+                    }
+                    break;
+
+                case 'ArrowLeft':
+                    if (focusedCol > 0) {
+                        focusedCol--;
+                        applyVisualFocus();
+                    }
+                    break;
+
+                case 'ArrowRight':
+                    const maxCol = focusableRows[focusedRow].length - 1;
+                    if (focusedCol < maxCol) {
+                        focusedCol++;
+                        applyVisualFocus();
+                    }
+                    break;
+
+                case 'Enter':
+                    const activeElement = focusableRows[focusedRow][focusedCol];
+                    if (activeElement) {
+                        activeElement.click();
+                        if (activeElement.id === 'resolutionSelector') {
+                            activeElement.focus();
+                        }
+                    }
+                    break;
+            }
+        });
+
+        // Quality Level Level Mapper supporting 4K & 2K
+        const resolutionDropdown = document.getElementById('resolutionSelector');
+        resolutionDropdown.addEventListener('change', function () {
+            const levelVal = this.value;
+            
+            if (hlsInstance) {
+                if (levelVal === 'auto') {
+                    hlsInstance.currentLevel = -1; // Fallback to adaptive
+                } else if (!isNaN(levelVal)) {
+                    hlsInstance.currentLevel = parseInt(levelVal, 10);
+                } else {
+                    // Match 2K & 4K streams based on vertical pixel sizes
+                    const heightMap = {
+                        '4k': 2160,
+                        '2k': 1440,
+                        '1080p': 1080,
+                        '720p': 720,
+                        '480p': 480
+                    };
+                    const targetHeight = heightMap[levelVal];
+                    if (targetHeight && hlsInstance.levels) {
+                        let closestIndex = -1;
+                        let minDiff = Infinity;
+                        hlsInstance.levels.forEach((lvl, idx) => {
+                            const diff = Math.abs((lvl.height || 0) - targetHeight);
+                            if (diff < minDiff) {
+                                minDiff = diff;
+                                closestIndex = idx;
+                            }
+                        });
+                        if (closestIndex !== -1) {
+                            hlsInstance.currentLevel = closestIndex;
+                        }
+                    }
+                }
+            }
+        });
+
+        // Sync focus when pointer moves directly over items
+        document.querySelectorAll('.tv-focusable').forEach(el => {
+            el.addEventListener('focus', function() {
+                for (let r = 0; r < focusableRows.length; r++) {
+                    const colIndex = focusableRows[r].indexOf(this);
+                    if (colIndex !== -1) {
+                        focusedRow = r;
+                        focusedCol = colIndex;
+                        applyVisualFocus();
+                        break;
+                    }
+                }
+            });
+        });
+
+        window.onload = function () {
+            loadFallbackCatalog();
+            showControls();
+        };
+
+        // Standard periodic cache control
+        function clearCache() {
+            sessionStorage.clear();
+        }
+        setInterval(clearCache, 10000);
+    </script>
+</body>
+</html>
